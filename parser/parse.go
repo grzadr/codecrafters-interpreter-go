@@ -2,38 +2,19 @@ package parser
 
 import (
 	"fmt"
-	"iter"
-	"log"
 	"os"
+	"slices"
 
 	"github.com/codecrafters-io/interpreter-starter-go/scanner"
 )
-
-type pullNextToken func() (scanner.Token, bool)
 
 type expression interface {
 	String() string
 	Err() error
 }
 
-type expressionType int
-
-const (
-	expressionTypeLiteral expressionType = iota
-	expressionTypeGrouping
-	expressionTypeUnary
-	expressionTypeBinary
-)
-
 type literal struct {
 	value scanner.ValueLiteral
-}
-
-func newLiteral(
-	token scanner.Token,
-	_ pullNextToken,
-) literal {
-	return literal{value: token.Value()}
 }
 
 func (e literal) String() string {
@@ -46,31 +27,6 @@ type grouping struct {
 	err  error
 }
 
-func newGroping(
-	_ scanner.Token,
-	next pullNextToken,
-) (expr grouping) {
-	if expr.expr = newExpression(next); expr.expr == nil {
-		expr.err = fmt.Errorf("Expected expression")
-
-		return
-	}
-
-	if expr.err = expr.expr.Err(); expr.Err() != nil {
-		return
-	}
-
-	closing, _ := next()
-
-	log.Printf("closing token %+v\n", closing)
-
-	if closing.Type() != scanner.RIGHT_PAREN {
-		expr.err = fmt.Errorf("Error at '%s': Expected ')'", closing.Raw())
-	}
-
-	return
-}
-
 func (e grouping) String() string {
 	return fmt.Sprintf("(group %s)", e.expr)
 }
@@ -78,25 +34,9 @@ func (e grouping) String() string {
 func (e grouping) Err() error { return e.err }
 
 type unary struct {
-	opr  scanner.TokenType
+	opr  scanner.Token
 	expr expression
 	err  error
-}
-
-func newUnary(
-	token scanner.Token,
-	next pullNextToken,
-) (expr unary) {
-	expr.opr = token.Type()
-	if expr.expr = newExpression(next); expr.expr == nil {
-		return
-	}
-
-	if expr.err = expr.expr.Err(); expr.Err() != nil {
-		return
-	}
-
-	return
 }
 
 func (e unary) String() string {
@@ -106,26 +46,10 @@ func (e unary) String() string {
 func (e unary) Err() error { return e.err }
 
 type binary struct {
-	opr   scanner.TokenType
+	opr   scanner.Token
 	left  expression
 	right expression
 	err   error
-}
-
-func newBinary(
-	token scanner.Token,
-	next pullNextToken,
-) (expr unary) {
-	expr.opr = token.Type()
-	if expr.expr = newExpression(next); expr.expr == nil {
-		return
-	}
-
-	if expr.err = expr.expr.Err(); expr.Err() != nil {
-		return
-	}
-
-	return
 }
 
 func (e binary) String() string {
@@ -133,56 +57,175 @@ func (e binary) String() string {
 }
 func (e binary) Err() error { return nil }
 
-var expressionCreators = map[scanner.TokenType]expressionType{
-	scanner.TRUE:          expressionTypeLiteral,
-	scanner.FALSE:         expressionTypeLiteral,
-	scanner.NIL:           expressionTypeLiteral,
-	scanner.NUMBER:        expressionTypeLiteral,
-	scanner.STRING:        expressionTypeLiteral,
-	scanner.LEFT_PAREN:    expressionTypeGrouping,
-	scanner.MINUS:         expressionTypeUnary,
-	scanner.BANG:          expressionTypeUnary,
-	scanner.PLUS:          expressionTypeBinary,
-	scanner.STAR:          expressionTypeBinary,
-	scanner.EQUAL:         expressionTypeBinary,
-	scanner.EQUAL_EQUAL:   expressionTypeBinary,
-	scanner.BANG_EQUAL:    expressionTypeBinary,
-	scanner.LESS:          expressionTypeBinary,
-	scanner.LESS_EQUAL:    expressionTypeBinary,
-	scanner.GREATER:       expressionTypeBinary,
-	scanner.GREATER_EQUAL: expressionTypeBinary,
-	scanner.SLASH:         expressionTypeBinary,
-	scanner.AND:           expressionTypeBinary,
-	scanner.OR:            expressionTypeBinary,
+type parser struct {
+	tokens  []scanner.Token
+	current int
 }
 
-func newExpression(next pullNextToken, prev expression) expression {
-	token, _ := next()
-	if token.Type() == scanner.EOF || token.Type() == scanner.SEMICOLON {
-		return prev
+func (p parser) peek() scanner.Token {
+	return p.tokens[p.current]
+}
+
+func (p parser) previous() scanner.Token {
+	return p.tokens[p.current-1]
+}
+
+func (p parser) isAtEnd() bool {
+	return p.peek().Type() == scanner.EOF
+}
+
+func (p parser) isEndOfExpr() bool {
+	return p.isAtEnd() || p.peek().Type() == scanner.SEMICOLON
+}
+
+func (p *parser) advance() scanner.Token {
+	if !p.isAtEnd() {
+		p.current++
 	}
 
-	exprType, found := expressionCreators[token.Type()]
+	return p.previous()
+}
 
-	if !found {
-		panic(
-			fmt.Sprintf(
-				"token type %q does not have registered constructor",
-				token.Type(),
-			),
-		)
+func (p parser) check(t scanner.TokenType) bool {
+	return !p.isEndOfExpr() && p.peek().Type() == t
+}
+
+func (p *parser) match(types ...scanner.TokenType) bool {
+	if slices.ContainsFunc(types, func(t scanner.TokenType) bool {
+		return p.check(t)
+	}) {
+		p.advance()
+
+		return true
 	}
 
-	switch exprType {
-	case expressionTypeLiteral:
-		return newLiteral(token, next)
-	case expressionTypeGrouping:
-		return newGroping(token, next)
-	case expressionTypeUnary:
-		return newUnary(token, next)
-	default:
-		panic(fmt.Errorf("unsupported expression type %+v", exprType))
+	return false
+}
+
+func (p *parser) consume(t scanner.TokenType, msg string) scanner.Token {
+	if p.check(t) {
+		return p.advance()
 	}
+
+	panic(msg)
+}
+
+func newPrimaryExpression(p *parser) expression {
+	if !p.match(
+		scanner.FALSE,
+		scanner.TRUE,
+		scanner.NIL,
+		scanner.NUMBER,
+		scanner.STRING,
+		scanner.LEFT_PAREN,
+	) {
+		panic(fmt.Sprintf("Unknown primary expression: %+v\n", p))
+	}
+
+	switch p.previous().Type() {
+	case scanner.FALSE:
+		return literal{
+			value: scanner.BoolLiteral(false),
+		}
+	case scanner.TRUE:
+		return literal{
+			value: scanner.BoolLiteral(true),
+		}
+	case scanner.NIL:
+		return literal{
+			value: scanner.NullLiteral{},
+		}
+	case scanner.NUMBER, scanner.STRING:
+		return literal{
+			value: p.previous().Value(),
+		}
+	case scanner.LEFT_PAREN:
+		expr := newExpression(p)
+		p.consume(scanner.RIGHT_PAREN, "Expected ')'")
+
+		return grouping{
+			expr: expr,
+		}
+	}
+
+	return nil
+}
+
+func newUnaryExpression(p *parser) expression {
+	if p.match(scanner.BANG, scanner.MINUS) {
+		return unary{
+			opr:  p.previous(),
+			expr: newUnaryExpression(p),
+		}
+	}
+
+	return newPrimaryExpression(p)
+}
+
+func newFactorExpression(p *parser) expression {
+	expr := newUnaryExpression(p)
+
+	for p.match(scanner.SLASH, scanner.STAR) {
+		expr = binary{
+			opr:   p.previous(),
+			left:  expr,
+			right: newUnaryExpression(p),
+		}
+	}
+
+	return expr
+}
+
+func newTermExpression(p *parser) expression {
+	expr := newFactorExpression(p)
+
+	for p.match(scanner.PLUS, scanner.MINUS) {
+		expr = binary{
+			opr:   p.previous(),
+			left:  expr,
+			right: newFactorExpression(p),
+		}
+	}
+
+	return expr
+}
+
+func newComparisonExpression(p *parser) expression {
+	expr := newTermExpression(p)
+
+	for p.match(
+		scanner.GREATER, scanner.GREATER_EQUAL,
+		scanner.LESS, scanner.LESS_EQUAL) {
+		expr = binary{
+			opr:   p.previous(),
+			left:  expr,
+			right: newTermExpression(p),
+		}
+	}
+
+	return expr
+}
+
+func newEqualityExpression(p *parser) expression {
+	expr := newComparisonExpression(p)
+
+	for p.match(scanner.BANG_EQUAL, scanner.EQUAL_EQUAL) {
+		expr = binary{
+			opr:   p.previous(),
+			left:  expr,
+			right: newComparisonExpression(p),
+		}
+	}
+
+	return expr
+}
+
+func newExpression(p *parser) expression {
+	if p.isAtEnd() {
+		return nil
+	}
+
+	return newEqualityExpression(p)
 }
 
 const errCodeParsing = 65
@@ -193,13 +236,13 @@ func CmdParse(filename string) (code int, err error) {
 		return code, err
 	}
 
-	next, stop := iter.Pull(tokenizer.Run())
-	defer stop()
-
-	var expr expression
+	parser := parser{
+		tokens:  slices.Collect(tokenizer.Run()),
+		current: 0,
+	}
 
 	for {
-		expr := newExpression(next, expr)
+		expr := newExpression(&parser)
 
 		if expr == nil {
 			break
@@ -212,9 +255,9 @@ func CmdParse(filename string) (code int, err error) {
 
 			break
 		}
-	}
 
-	fmt.Println(expr)
+		fmt.Println(expr)
+	}
 
 	return code, err
 }

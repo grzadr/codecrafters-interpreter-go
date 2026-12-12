@@ -189,7 +189,7 @@ func newToken(ttype TokenType) (token Token) {
 		token.literal = NullLiteral{}
 	}
 
-	return
+	return token
 }
 
 func newEOFToken() Token {
@@ -387,7 +387,7 @@ func (i lexemeIndex) find(l lexemePrefix) (f scanFunc, found bool) {
 		return scanIdentifier(byte(l)), true
 	}
 
-	return
+	return f, found
 }
 
 var mainLexemeIndex = newLexemeIndex()
@@ -414,7 +414,7 @@ func readFileContent(filename string) (content []byte, err error) {
 		)
 	}
 
-	return
+	return content, err
 }
 
 type Tokenizer struct {
@@ -427,7 +427,7 @@ func NewTokenizer(filename string) (t Tokenizer, err error) {
 	t.data, err = readFileContent(filename)
 	t.lineNum = 1
 
-	return
+	return t, err
 }
 
 func (t *Tokenizer) Run() iter.Seq[Token] {
@@ -506,7 +506,7 @@ func (t Tokenizer) peek() (next byte, ok bool) {
 		next = t.current()
 	}
 
-	return
+	return next, ok
 }
 
 func (t *Tokenizer) skip() {
@@ -515,12 +515,12 @@ func (t *Tokenizer) skip() {
 
 func (t *Tokenizer) read() (b byte, ok bool) {
 	if b, ok = t.peek(); !ok {
-		return
+		return b, ok
 	}
 
 	t.skip()
 
-	return
+	return b, ok
 }
 
 func (t Tokenizer) rest() []byte {
@@ -538,13 +538,13 @@ func (t Tokenizer) index(b byte) int {
 func (t *Tokenizer) restTo(b byte) (data []byte, found bool) {
 	index := t.index(b)
 	if found = index > -1; !found {
-		return
+		return data, found
 	}
 
 	data = t.data[t.offset : t.offset+index]
 	t.offset += index + 1
 
-	return
+	return data, found
 }
 
 func (t *Tokenizer) skipLine() {
@@ -560,7 +560,7 @@ const errCodeScanning = 65
 func CmdTokenize(filename string) (code int, err error) {
 	tokenizer, err := NewTokenizer(filename)
 	if err != nil {
-		return
+		return code, err
 	}
 
 	for t := range tokenizer.Run() {
@@ -573,5 +573,5 @@ func CmdTokenize(filename string) (code int, err error) {
 		}
 	}
 
-	return
+	return code, err
 }
