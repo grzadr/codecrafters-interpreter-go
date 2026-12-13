@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"errors"
 	"fmt"
 	"iter"
 	"os"
@@ -198,20 +199,22 @@ func newEOFToken() Token {
 
 func newUnexpectedCharToken(line int, b byte) Token {
 	return Token{
-		err: fmt.Errorf(
-			"[line %d] Error: Unexpected character: %s",
-			line,
-			string(b),
-		),
+		err: fmt.Errorf("unexpected character: %s"),
+		// err: fmt.Errorf(
+		// 	"[line %d] Error: Unexpected character: %s",
+		// 	line,
+		// 	string(b),
+		// ),
 	}
 }
 
 func newUnterminatedStringToken(line int) Token {
 	return Token{
-		err: fmt.Errorf(
-			"[line %d] Error: Unterminated string.",
-			line,
-		),
+		err: errors.New("unterminated string"),
+		// err: fmt.Errorf(
+		// 	"unterminated string",
+		// 	line,
+		// ),
 	}
 }
 
@@ -421,6 +424,7 @@ type Tokenizer struct {
 	data    []byte
 	offset  int
 	lineNum int
+	err     error
 }
 
 func NewTokenizer(filename string) (t Tokenizer, err error) {
@@ -428,6 +432,10 @@ func NewTokenizer(filename string) (t Tokenizer, err error) {
 	t.lineNum = 1
 
 	return t, err
+}
+
+func (t Tokenizer) Err() error {
+	return t.err
 }
 
 func (t *Tokenizer) Run() iter.Seq[Token] {
@@ -474,7 +482,9 @@ func (t *Tokenizer) Run() iter.Seq[Token] {
 				continue loop
 			}
 
-			if !yield(token) {
+			t.err = token.err
+
+			if !yield(token) || token.IsError() {
 				return
 			}
 		}

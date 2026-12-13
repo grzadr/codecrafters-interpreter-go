@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -102,12 +103,42 @@ func (p *parser) match(types ...scanner.TokenType) bool {
 	return false
 }
 
-func (p *parser) consume(t scanner.TokenType, msg string) scanner.Token {
+func (p *parser) consume(
+	t scanner.TokenType,
+	msg string,
+) (scanner.Token, error) {
 	if p.check(t) {
-		return p.advance()
+		return p.advance(), nil
 	}
 
-	panic(msg)
+	return scanner.Token{}, fmt.Errorf(
+		"[line %d] Error at '%s': %w",
+			p.peek().,
+			last.Raw(),
+			t.Err(),
+	)
+}
+
+func newParser(t *scanner.Tokenizer) (parser, error) {
+	p := parser{
+		tokens:  slices.Collect(t.Run()),
+		current: 0,
+	}
+
+	var err error
+
+	if t.Err() != nil {
+		last := p.tokens[len(p.tokens)-1]
+
+		err = fmt.Errorf(
+			"[line %d] Error at '%s': %w",
+			t.Line(),
+			last.Raw(),
+			t.Err(),
+		)
+	}
+
+	return p, err
 }
 
 func newPrimaryExpression(p *parser) expression {
@@ -236,10 +267,14 @@ func CmdParse(filename string) (code int, err error) {
 		return code, err
 	}
 
-	parser := parser{
-		tokens:  slices.Collect(tokenizer.Run()),
-		current: 0,
+	parser, err := newParser(&tokenizer)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "parser error")
+
+		return errCodeParsing, err
 	}
+
+	fmt.Fprintf(os.Stderr, "%+v\n", parser)
 
 	for {
 		expr := newExpression(&parser)

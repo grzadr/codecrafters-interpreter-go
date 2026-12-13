@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
 
@@ -35,7 +36,8 @@ func main() {
 
 	code, err := cmd(filename)
 	if err != nil {
-		log.Fatalf("error tokenizing %q: %s", filename, err)
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		// log.Fatalf("error tokenizing %q: %s", filename, err)
 	}
 
 	os.Exit(code)
